@@ -4,7 +4,7 @@
 
 `baton-buildkite` is a connector for Buildkite built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It syncs users and teams from your Buildkite organization into ConductorOne for access reviews and just-in-time access requests.
 
-Check out [Baton](https://github.com/conductorone/baton) to learn more about the project in general.
+Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more about the project in general.
 
 # Getting Started
 
@@ -21,13 +21,12 @@ baton resources
 
 ```bash
 docker run --rm -v $(pwd):/out -e BATON_API_TOKEN=your-buildkite-api-token -e BATON_ORGANIZATION=your-org-slug public.ecr.aws/conductorone/baton-buildkite:latest -f "/out/sync.c1z"
-docker run --rm -v $(pwd):/out ghcr.io/conductorone/baton:latest -f "/out/sync.c1z" resources
 ```
 
 ## source
 
 ```bash
-go install github.com/conductorone/baton/cmd/baton@main
+git clone --depth 1 https://github.com/ConductorOne/baton-sdk && (cd baton-sdk && go install ./cmd/baton)
 go install github.com/conductorone/baton-buildkite/cmd/baton-buildkite@main
 
 BATON_API_TOKEN=your-buildkite-api-token BATON_ORGANIZATION=your-org-slug baton-buildkite
