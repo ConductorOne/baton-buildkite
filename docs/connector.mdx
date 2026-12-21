@@ -192,6 +192,10 @@ stringData:
 
 Run `--help` to see all available configuration flags and environment variables.
 
+<Note>
+For standalone CLI or self-hosted syncs without a ConductorOne-managed resource-type filter, pass `--sync-resource-types user,team` (or set `BATON_SYNC_RESOURCE_TYPES=user,team`) if your Buildkite token does not have GraphQL API access and Organization Administrator privileges.
+</Note>
+
 #### Deployment configuration
 
 ```yaml expandable
