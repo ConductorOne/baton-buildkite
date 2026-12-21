@@ -14,21 +14,31 @@ import (
 )
 
 type Connector struct {
-	client *buildkite.Client
-	org    string
+	client              *buildkite.Client
+	gqlClient           *graphQLClient
+	org                 string
+	syncAPIAccessTokens bool
 }
 
 // Close releases any resources held by the connector.
 func (d *Connector) Close() error {
+	if d.gqlClient != nil {
+		return d.gqlClient.Close()
+	}
 	return nil
 }
 
 // ResourceSyncers returns a ResourceSyncer for each resource type that should be synced from the upstream service.
 func (d *Connector) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
-	return []connectorbuilder.ResourceSyncerV2{
+	syncers := []connectorbuilder.ResourceSyncerV2{
 		newUserBuilder(d.client, d.org),
 		newTeamBuilder(d.client, d.org),
 	}
+	// Advertise api_access_token on unconfigured default-capabilities builders as well as opted-in connectors.
+	if d.syncAPIAccessTokens || d.client == nil {
+		syncers = append(syncers, newAPIAccessTokenBuilder(d.gqlClient, d.org))
+	}
+	return syncers
 }
 
 // Asset takes an input AssetRef and attempts to fetch it using the connector's authenticated http client
@@ -41,7 +51,7 @@ func (d *Connector) Asset(ctx context.Context, asset *v2.AssetRef) (string, io.R
 func (d *Connector) Metadata(ctx context.Context) (*v2.ConnectorMetadata, error) {
 	return &v2.ConnectorMetadata{
 		DisplayName: "Buildkite",
-		Description: "Connector syncing users and teams from Buildkite.",
+		Description: "Connector syncing users, teams, and organization API access tokens from Buildkite.",
 	}, nil
 }
 
@@ -62,8 +72,21 @@ func New(ctx context.Context, cfg *config.Buildkite, cliOpts *cli.ConnectorOpts)
 		return nil, nil, fmt.Errorf("baton-buildkite: failed to create client: %w", err)
 	}
 
+	syncTokens := cfg.SyncApiAccessTokens ||
+		(cliOpts != nil && cliOpts.SyncFilterIsExplicit() && cliOpts.WillSyncResourceType(apiAccessTokenResourceType.Id))
+
+	var gqlClient *graphQLClient
+	if syncTokens {
+		gqlClient, err = newGraphQLClient(ctx, cfg.ApiToken, "")
+		if err != nil {
+			return nil, nil, fmt.Errorf("baton-buildkite: failed to create GraphQL client: %w", err)
+		}
+	}
+
 	return &Connector{
-		client: c,
-		org:    cfg.Organization,
+		client:              c,
+		gqlClient:           gqlClient,
+		org:                 cfg.Organization,
+		syncAPIAccessTokens: syncTokens,
 	}, nil, nil
 }

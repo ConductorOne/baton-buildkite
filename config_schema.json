@@ -114,6 +114,12 @@
           "isRequired": true
         }
       }
+    },
+    {
+      "name": "sync-api-access-tokens",
+      "displayName": "Sync API access tokens",
+      "description": "Sync organization API access tokens via the Buildkite GraphQL API (requires GraphQL API access and organization administrator privileges)",
+      "boolField": {}
     }
   ],
   "displayName": "Buildkite v2",

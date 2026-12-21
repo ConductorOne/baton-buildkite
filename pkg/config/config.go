@@ -19,6 +19,13 @@ var (
 		field.WithDescription("Buildkite Organization"),
 		field.WithRequired(true),
 	)
+
+	syncAPIAccessTokensField = field.BoolField(
+		"sync-api-access-tokens",
+		field.WithDisplayName("Sync API access tokens"),
+		field.WithDescription("Sync organization API access tokens via the Buildkite GraphQL API (requires GraphQL API access and organization administrator privileges)"),
+		field.WithDefaultValue(false),
+	)
 )
 
 //go:generate go run ./gen
@@ -26,6 +33,7 @@ var Config = field.NewConfiguration(
 	[]field.SchemaField{
 		accessTokenField,
 		orgField,
+		syncAPIAccessTokensField,
 	},
 	field.WithConnectorDisplayName("Buildkite v2"),
 	field.WithHelpUrl("/docs/baton/buildkite-v2"),

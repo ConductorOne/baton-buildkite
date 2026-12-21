@@ -2,7 +2,7 @@
 
 # `baton-buildkite` [![Go Reference](https://pkg.go.dev/badge/github.com/conductorone/baton-buildkite.svg)](https://pkg.go.dev/github.com/conductorone/baton-buildkite) ![ci](https://github.com/conductorone/baton-buildkite/actions/workflows/ci.yaml/badge.svg)
 
-`baton-buildkite` is a connector for Buildkite built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It syncs users and teams from your Buildkite organization into ConductorOne for access reviews and just-in-time access requests.
+`baton-buildkite` is a connector for Buildkite built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It syncs users, teams, and (optionally) organization API access tokens from your Buildkite organization into ConductorOne for access reviews and just-in-time access requests.
 
 Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more about the project in general.
 
@@ -39,6 +39,20 @@ baton resources
 `baton-buildkite` will pull down information about the following resources:
 - Users
 - Teams
+- API Access Tokens (opt-in via `--sync-api-access-tokens` / `BATON_SYNC_API_ACCESS_TOKENS=true`, read-only)
+
+# Required Token Permissions
+
+For syncing users and teams (default):
+- **Organization Access**: target organization
+- **REST API Scopes**: `read_teams`, `read_organizations`, `read_user`
+
+For also syncing organization API access tokens (`--sync-api-access-tokens` / `BATON_SYNC_API_ACCESS_TOKENS=true`):
+- **GraphQL API** access (**Read-only** is sufficient; **Full access** also works)
+- **Organization Administrator** privileges in Buildkite (required to audit organization API access tokens)
+- Buildkite also defines the `read_organization_api_access_tokens` scope for scoped/workload identity tokens.
+
+If you do not enable `--sync-api-access-tokens`, the connector only calls the Buildkite REST API and existing REST-only tokens continue syncing users and teams without GraphQL access.
 
 # Contributing, Support and Issues
 
