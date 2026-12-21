@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/buildkite/go-buildkite/v4"
 	"github.com/conductorone/baton-buildkite/pkg/config"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
@@ -323,6 +324,27 @@ func TestAPIAccessTokenBuilder_PermissionDeniedAndErrors(t *testing.T) {
 			wantErrContain: "GraphQL request for organization API access tokens failed",
 		},
 		{
+			name:           "HTTP 200 with GraphQL rate limit error returns Unavailable",
+			statusCode:     http.StatusOK,
+			body:           `{"errors":[{"message":"Your organization has exceeded the limit of 20000 complexity points. Please try again in 187 seconds."}]}`,
+			wantCode:       codes.Unavailable,
+			wantErrContain: "GraphQL error listing organization API access tokens",
+		},
+		{
+			name:           "HTTP 200 with GraphQL TIMEOUT extension returns DeadlineExceeded",
+			statusCode:     http.StatusOK,
+			body:           `{"errors":[{"message":"Query execution failed","extensions":{"code":"TIMEOUT"}}]}`,
+			wantCode:       codes.DeadlineExceeded,
+			wantErrContain: "GraphQL error listing organization API access tokens",
+		},
+		{
+			name:           "HTTP 200 with unrelated scope message stays Unknown",
+			statusCode:     http.StatusOK,
+			body:           `{"errors":[{"message":"Variable out of scope in query"}]}`,
+			wantCode:       codes.Unknown,
+			wantErrContain: "GraphQL error listing organization API access tokens",
+		},
+		{
 			name:           "hasNextPage true without endCursor returns error",
 			statusCode:     http.StatusOK,
 			body:           `{"data":{"organization":{"apiAccessTokens":{"pageInfo":{"hasNextPage":true,"endCursor":null},"edges":[]}}}}`,
@@ -517,5 +539,95 @@ func TestConnector_OptInAPIAccessTokenSyncer(t *testing.T) {
 		annos := annotations.Annotations(found.GetAnnotations())
 		assert.True(t, annos.Contains(&v2.SkipEntitlementsAndGrants{}))
 		assert.True(t, annos.Contains(&v2.OptInRequired{}))
+	})
+}
+
+func TestConnector_Validate(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	restServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"org-1","slug":"acme-corp","name":"Acme Corp"}`))
+	}))
+	t.Cleanup(restServer.Close)
+
+	restClient, err := buildkite.NewOpts(
+		buildkite.WithBaseURL(restServer.URL+"/"),
+		buildkite.WithTokenAuth("test-fixture-value"),
+	)
+	if !assert.NoError(t, err) {
+		t.FailNow()
+	}
+
+	t.Run("REST-only connector skips GraphQL probe during Validate", func(t *testing.T) {
+		t.Parallel()
+
+		conn := &Connector{
+			client: restClient,
+			org:    "acme-corp",
+		}
+		_, err := conn.Validate(ctx)
+		assert.NoError(t, err)
+	})
+
+	t.Run("opted-in connector succeeds Validate when GraphQL probe succeeds", func(t *testing.T) {
+		t.Parallel()
+
+		gqlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"organization":{"apiAccessTokens":{"pageInfo":{"hasNextPage":false,"endCursor":null},"edges":[]}}}}`))
+		}))
+		defer gqlServer.Close()
+
+		gqlClient, err := newGraphQLClient(ctx, "test-fixture-value", gqlServer.URL)
+		if !assert.NoError(t, err) {
+			t.FailNow()
+		}
+		defer func() {
+			assert.NoError(t, gqlClient.Close())
+		}()
+
+		conn := &Connector{
+			client:              restClient,
+			gqlClient:           gqlClient,
+			org:                 "acme-corp",
+			syncAPIAccessTokens: true,
+		}
+		_, err = conn.Validate(ctx)
+		assert.NoError(t, err)
+	})
+
+	t.Run("opted-in connector fails Validate with PermissionDenied when GraphQL denies access", func(t *testing.T) {
+		t.Parallel()
+
+		gqlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"You must be an organization administrator"}]}`))
+		}))
+		defer gqlServer.Close()
+
+		gqlClient, err := newGraphQLClient(ctx, "test-fixture-value", gqlServer.URL)
+		if !assert.NoError(t, err) {
+			t.FailNow()
+		}
+		defer func() {
+			assert.NoError(t, gqlClient.Close())
+		}()
+
+		conn := &Connector{
+			client:              restClient,
+			gqlClient:           gqlClient,
+			org:                 "acme-corp",
+			syncAPIAccessTokens: true,
+		}
+		_, err = conn.Validate(ctx)
+		if !assert.Error(t, err) {
+			t.FailNow()
+		}
+		assert.Equal(t, codes.PermissionDenied, status.Code(err))
+		assert.Contains(t, err.Error(), "insufficient permissions to list organization API access tokens")
 	})
 }

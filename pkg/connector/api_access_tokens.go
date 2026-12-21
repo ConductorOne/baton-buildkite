@@ -35,19 +35,7 @@ func (b *apiAccessTokenBuilder) List(
 
 	tokens, nextCursor, rateLimitData, err := b.client.ListOrganizationAPIAccessTokens(ctx, b.org, opts.PageToken.Token, b.pageSize)
 	if err != nil {
-		code := status.Code(err)
-		if code == codes.PermissionDenied || code == codes.Unauthenticated {
-			return nil, nil, uhttp.WrapErrors(
-				code,
-				fmt.Sprintf(
-					"baton-buildkite: insufficient permissions to list organization API access tokens for org %q "+
-						"(requires an API token with GraphQL API access and organization administrator privileges)",
-					b.org,
-				),
-				err,
-			)
-		}
-		return nil, nil, fmt.Errorf("baton-buildkite: failed to list organization API access tokens: %w", err)
+		return nil, nil, wrapAPIAccessTokenError(b.org, err)
 	}
 
 	resources := make([]*v2.Resource, 0, len(tokens))
@@ -181,6 +169,22 @@ func apiAccessTokenResource(token organizationAPIAccessToken) (*v2.Resource, err
 		traitOpts,
 		resourceOpts...,
 	)
+}
+
+func wrapAPIAccessTokenError(org string, err error) error {
+	code := status.Code(err)
+	if code == codes.PermissionDenied || code == codes.Unauthenticated {
+		return uhttp.WrapErrors(
+			code,
+			fmt.Sprintf(
+				"baton-buildkite: insufficient permissions to list organization API access tokens for org %q "+
+					"(requires an API token with GraphQL API access and organization administrator privileges)",
+				org,
+			),
+			err,
+		)
+	}
+	return fmt.Errorf("baton-buildkite: failed to list organization API access tokens: %w", err)
 }
 
 func hasRateLimitData(rl *v2.RateLimitDescription) bool {

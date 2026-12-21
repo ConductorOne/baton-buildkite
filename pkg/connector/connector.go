@@ -62,6 +62,12 @@ func (d *Connector) Validate(ctx context.Context) (annotations.Annotations, erro
 	if err != nil {
 		return nil, fmt.Errorf("baton-buildkite: failed to validate credentials for org %q: %w", d.org, err)
 	}
+	if d.gqlClient != nil {
+		_, _, _, err := d.gqlClient.ListOrganizationAPIAccessTokens(ctx, d.org, "", 1)
+		if err != nil {
+			return nil, wrapAPIAccessTokenError(d.org, err)
+		}
+	}
 	return nil, nil
 }
 

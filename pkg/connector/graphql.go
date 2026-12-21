@@ -256,39 +256,78 @@ func classifyGraphQLErrors(errs []graphQLError) (codes.Code, string) {
 			msgs = append(msgs, ge.Message)
 		}
 
-		if extCode, ok := ge.Extensions["code"].(string); ok {
-			switch strings.ToUpper(extCode) {
-			case "UNAUTHENTICATED":
-				code = codes.Unauthenticated
-			case "FORBIDDEN", "UNAUTHORIZED", "PERMISSION_DENIED", "ACCESS_DENIED":
-				if code != codes.Unauthenticated {
-					code = codes.PermissionDenied
-				}
-			}
-		}
-
-		lower := strings.ToLower(ge.Message)
-		switch {
-		case strings.Contains(lower, "unauthenticated"),
-			strings.Contains(lower, "invalid access token"),
-			strings.Contains(lower, "invalid token"):
-			code = codes.Unauthenticated
-		case strings.Contains(lower, "permission"),
-			strings.Contains(lower, "unauthorized"),
-			strings.Contains(lower, "forbidden"),
-			strings.Contains(lower, "not authorized"),
-			strings.Contains(lower, "access denied"),
-			strings.Contains(lower, "organization admin"),
-			strings.Contains(lower, "graphql api access"),
-			strings.Contains(lower, "scope"):
-			if code != codes.Unauthenticated {
-				code = codes.PermissionDenied
-			}
-		}
+		errCode := classifySingleGraphQLError(ge)
+		code = mergeGraphQLErrorCode(code, errCode)
 	}
 
 	if len(msgs) == 0 {
 		return code, "unknown GraphQL error"
 	}
 	return code, strings.Join(msgs, "; ")
+}
+
+func classifySingleGraphQLError(ge graphQLError) codes.Code {
+	if extCode, ok := ge.Extensions["code"].(string); ok {
+		switch strings.ToUpper(extCode) {
+		case "UNAUTHENTICATED":
+			return codes.Unauthenticated
+		case "FORBIDDEN", "UNAUTHORIZED", "PERMISSION_DENIED", "ACCESS_DENIED":
+			return codes.PermissionDenied
+		case "RATE_LIMITED", "TOO_MANY_REQUESTS", "SERVICE_UNAVAILABLE", "INTERNAL_SERVER_ERROR":
+			return codes.Unavailable
+		case "TIMEOUT", "DEADLINE_EXCEEDED":
+			return codes.DeadlineExceeded
+		}
+	}
+
+	lower := strings.ToLower(ge.Message)
+	switch {
+	case strings.Contains(lower, "unauthenticated"),
+		strings.Contains(lower, "invalid access token"),
+		strings.Contains(lower, "invalid token"),
+		strings.Contains(lower, "bad credentials"):
+		return codes.Unauthenticated
+	case strings.Contains(lower, "not authorized"),
+		strings.Contains(lower, "unauthorized"),
+		strings.Contains(lower, "forbidden"),
+		strings.Contains(lower, "access denied"),
+		strings.Contains(lower, "insufficient permission"),
+		strings.Contains(lower, "do not have permission"),
+		strings.Contains(lower, "missing required scope"),
+		strings.Contains(lower, "missing scope"),
+		strings.Contains(lower, "organization admin"),
+		strings.Contains(lower, "graphql api access"):
+		return codes.PermissionDenied
+	case strings.Contains(lower, "timed out"),
+		strings.Contains(lower, "timeout"):
+		return codes.DeadlineExceeded
+	case strings.Contains(lower, "rate limit"),
+		strings.Contains(lower, "exceeded your per-user limit"),
+		strings.Contains(lower, "exceeded the limit"),
+		strings.Contains(lower, "too many requests"),
+		strings.Contains(lower, "temporarily unavailable"),
+		strings.Contains(lower, "service unavailable"),
+		strings.Contains(lower, "internal server error"),
+		strings.Contains(lower, "try again"):
+		return codes.Unavailable
+	default:
+		return codes.Unknown
+	}
+}
+
+func mergeGraphQLErrorCode(current, next codes.Code) codes.Code {
+	if next == codes.Unknown {
+		return current
+	}
+	if current == codes.Unknown {
+		return next
+	}
+	// Prefer auth failures over generic/transient codes when mixed in one response.
+	if current == codes.Unauthenticated || next == codes.Unauthenticated {
+		return codes.Unauthenticated
+	}
+	if current == codes.PermissionDenied || next == codes.PermissionDenied {
+		return codes.PermissionDenied
+	}
+	return current
 }
