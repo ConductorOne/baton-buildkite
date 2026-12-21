@@ -39,7 +39,7 @@ baton resources
 `baton-buildkite` will pull down information about the following resources:
 - Users
 - Teams
-- API Access Tokens (opt-in via `--sync-api-access-tokens` / `BATON_SYNC_API_ACCESS_TOKENS=true`, read-only)
+- API Access Tokens (`api_access_token`, opt-in via ConductorOne resource-type sync settings, read-only)
 
 # Required Token Permissions
 
@@ -47,12 +47,12 @@ For syncing users and teams (default):
 - **Organization Access**: target organization
 - **REST API Scopes**: `read_teams`, `read_organizations`, `read_user`
 
-For also syncing organization API access tokens (`--sync-api-access-tokens` / `BATON_SYNC_API_ACCESS_TOKENS=true`):
+For also syncing organization API access tokens (`api_access_token`):
 - **GraphQL API** access (**Read-only** is sufficient; **Full access** also works)
 - **Organization Administrator** privileges in Buildkite (required to audit organization API access tokens)
 - Buildkite also defines the `read_organization_api_access_tokens` scope for scoped/workload identity tokens.
 
-If you do not enable `--sync-api-access-tokens`, the connector only calls the Buildkite REST API and existing REST-only tokens continue syncing users and teams without GraphQL access.
+`api_access_token` carries `&v2.OptInRequired{}`, so ConductorOne excludes it by default until explicitly enabled in resource-type sync settings; existing REST-only deployments continue syncing users and teams without GraphQL access. When running the standalone CLI with a REST-only token, pass `--sync-resource-types user,team`.
 
 # Contributing, Support and Issues
 

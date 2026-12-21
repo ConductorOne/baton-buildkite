@@ -14,10 +14,10 @@ import (
 )
 
 type Connector struct {
-	client              *buildkite.Client
-	gqlClient           *graphQLClient
-	org                 string
-	syncAPIAccessTokens bool
+	client                  *buildkite.Client
+	gqlClient               *graphQLClient
+	org                     string
+	validateAPIAccessTokens bool
 }
 
 // Close releases any resources held by the connector.
@@ -29,16 +29,13 @@ func (d *Connector) Close() error {
 }
 
 // ResourceSyncers returns a ResourceSyncer for each resource type that should be synced from the upstream service.
+// api_access_token is always registered and carries &v2.OptInRequired{} so C1 gates it via resource-type opt-in.
 func (d *Connector) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
-	syncers := []connectorbuilder.ResourceSyncerV2{
+	return []connectorbuilder.ResourceSyncerV2{
 		newUserBuilder(d.client, d.org),
 		newTeamBuilder(d.client, d.org),
+		newAPIAccessTokenBuilder(d.gqlClient, d.org),
 	}
-	// Advertise api_access_token on unconfigured default-capabilities builders as well as opted-in connectors.
-	if d.syncAPIAccessTokens || d.client == nil {
-		syncers = append(syncers, newAPIAccessTokenBuilder(d.gqlClient, d.org))
-	}
-	return syncers
 }
 
 // Asset takes an input AssetRef and attempts to fetch it using the connector's authenticated http client
@@ -62,7 +59,7 @@ func (d *Connector) Validate(ctx context.Context) (annotations.Annotations, erro
 	if err != nil {
 		return nil, fmt.Errorf("baton-buildkite: failed to validate credentials for org %q: %w", d.org, err)
 	}
-	if d.gqlClient != nil {
+	if d.validateAPIAccessTokens && d.gqlClient != nil {
 		_, _, _, err := d.gqlClient.ListOrganizationAPIAccessTokens(ctx, d.org, "", 1)
 		if err != nil {
 			return nil, wrapAPIAccessTokenError(d.org, err)
@@ -78,21 +75,19 @@ func New(ctx context.Context, cfg *config.Buildkite, cliOpts *cli.ConnectorOpts)
 		return nil, nil, fmt.Errorf("baton-buildkite: failed to create client: %w", err)
 	}
 
-	syncTokens := cfg.SyncApiAccessTokens ||
-		(cliOpts != nil && cliOpts.SyncFilterIsExplicit() && cliOpts.WillSyncResourceType(apiAccessTokenResourceType.Id))
-
-	var gqlClient *graphQLClient
-	if syncTokens {
-		gqlClient, err = newGraphQLClient(ctx, cfg.ApiToken, "")
-		if err != nil {
-			return nil, nil, fmt.Errorf("baton-buildkite: failed to create GraphQL client: %w", err)
-		}
+	gqlClient, err := newGraphQLClient(ctx, cfg.ApiToken, "")
+	if err != nil {
+		return nil, nil, fmt.Errorf("baton-buildkite: failed to create GraphQL client: %w", err)
 	}
 
+	// Only probe GraphQL during Validate() when api_access_token is explicitly included in the sync filter,
+	// so REST-only deployments (where C1 excludes OptInRequired types by default) pass validation without GraphQL access.
+	validateTokens := cliOpts != nil && cliOpts.SyncFilterIsExplicit() && cliOpts.WillSyncResourceType(apiAccessTokenResourceType.Id)
+
 	return &Connector{
-		client:              c,
-		gqlClient:           gqlClient,
-		org:                 cfg.Organization,
-		syncAPIAccessTokens: syncTokens,
+		client:                  c,
+		gqlClient:               gqlClient,
+		org:                     cfg.Organization,
+		validateAPIAccessTokens: validateTokens,
 	}, nil, nil
 }

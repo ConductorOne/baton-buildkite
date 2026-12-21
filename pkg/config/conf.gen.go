@@ -6,7 +6,6 @@ import "reflect"
 type Buildkite struct {
 	ApiToken string `mapstructure:"api-token"`
 	Organization string `mapstructure:"organization"`
-	SyncApiAccessTokens bool `mapstructure:"sync-api-access-tokens"`
 }
 
 func (c *Buildkite) findFieldByTag(tagValue string) (any, bool) {

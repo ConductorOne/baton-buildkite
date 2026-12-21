@@ -435,69 +435,14 @@ func TestConnector_OptInAPIAccessTokenSyncer(t *testing.T) {
 
 	dummyCred := "test-fixture-value"
 
-	t.Run("default config excludes api_access_token so REST-only tokens keep working", func(t *testing.T) {
+	t.Run("always registers api_access_token with OptInRequired and skips Validate GraphQL probe without explicit opt-in", func(t *testing.T) {
 		t.Parallel()
 
 		cb, _, err := New(ctx, &config.Buildkite{
-			ApiToken:            dummyCred,
-			Organization:        "acme-corp",
-			SyncApiAccessTokens: false,
-		}, nil)
-		if !assert.NoError(t, err) {
-			t.FailNow()
-		}
-		conn, ok := cb.(*Connector)
-		if !assert.True(t, ok) {
-			t.FailNow()
-		}
-		defer func() {
-			assert.NoError(t, conn.Close())
-		}()
-
-		syncers := conn.ResourceSyncers(ctx)
-		ids := make([]string, 0, len(syncers))
-		for _, s := range syncers {
-			ids = append(ids, s.ResourceType(ctx).GetId())
-		}
-		assert.Equal(t, []string{"user", "team"}, ids)
-	})
-
-	t.Run("sync-api-access-tokens flag registers api_access_token syncer", func(t *testing.T) {
-		t.Parallel()
-
-		cb, _, err := New(ctx, &config.Buildkite{
-			ApiToken:            dummyCred,
-			Organization:        "acme-corp",
-			SyncApiAccessTokens: true,
-		}, nil)
-		if !assert.NoError(t, err) {
-			t.FailNow()
-		}
-		conn, ok := cb.(*Connector)
-		if !assert.True(t, ok) {
-			t.FailNow()
-		}
-		defer func() {
-			assert.NoError(t, conn.Close())
-		}()
-
-		syncers := conn.ResourceSyncers(ctx)
-		ids := make([]string, 0, len(syncers))
-		for _, s := range syncers {
-			ids = append(ids, s.ResourceType(ctx).GetId())
-		}
-		assert.Equal(t, []string{"user", "team", "api_access_token"}, ids)
-	})
-
-	t.Run("explicit sync-resource-types opt-in registers api_access_token syncer", func(t *testing.T) {
-		t.Parallel()
-
-		cb, _, err := New(ctx, &config.Buildkite{
-			ApiToken:            dummyCred,
-			Organization:        "acme-corp",
-			SyncApiAccessTokens: false,
+			ApiToken:     dummyCred,
+			Organization: "acme-corp",
 		}, &cli.ConnectorOpts{
-			SyncResourceTypeIDs: []string{"user", "api_access_token"},
+			SyncResourceTypeIDs: []string{"user", "team"},
 		})
 		if !assert.NoError(t, err) {
 			t.FailNow()
@@ -516,6 +461,51 @@ func TestConnector_OptInAPIAccessTokenSyncer(t *testing.T) {
 			ids = append(ids, s.ResourceType(ctx).GetId())
 		}
 		assert.Equal(t, []string{"user", "team", "api_access_token"}, ids)
+		assert.False(t, conn.validateAPIAccessTokens)
+	})
+
+	t.Run("enables Validate GraphQL probe when api_access_token is explicitly included in sync filter", func(t *testing.T) {
+		t.Parallel()
+
+		cb, _, err := New(ctx, &config.Buildkite{
+			ApiToken:     dummyCred,
+			Organization: "acme-corp",
+		}, &cli.ConnectorOpts{
+			SyncResourceTypeIDs: []string{"user", "api_access_token"},
+		})
+		if !assert.NoError(t, err) {
+			t.FailNow()
+		}
+		conn, ok := cb.(*Connector)
+		if !assert.True(t, ok) {
+			t.FailNow()
+		}
+		defer func() {
+			assert.NoError(t, conn.Close())
+		}()
+
+		assert.True(t, conn.validateAPIAccessTokens)
+	})
+
+	t.Run("unfiltered opts skips Validate GraphQL probe", func(t *testing.T) {
+		t.Parallel()
+
+		cb, _, err := New(ctx, &config.Buildkite{
+			ApiToken:     dummyCred,
+			Organization: "acme-corp",
+		}, nil)
+		if !assert.NoError(t, err) {
+			t.FailNow()
+		}
+		conn, ok := cb.(*Connector)
+		if !assert.True(t, ok) {
+			t.FailNow()
+		}
+		defer func() {
+			assert.NoError(t, conn.Close())
+		}()
+
+		assert.False(t, conn.validateAPIAccessTokens)
 	})
 
 	t.Run("default capabilities connector advertises api_access_token as opt-in secret type", func(t *testing.T) {
@@ -590,10 +580,10 @@ func TestConnector_Validate(t *testing.T) {
 		}()
 
 		conn := &Connector{
-			client:              restClient,
-			gqlClient:           gqlClient,
-			org:                 "acme-corp",
-			syncAPIAccessTokens: true,
+			client:                  restClient,
+			gqlClient:               gqlClient,
+			org:                     "acme-corp",
+			validateAPIAccessTokens: true,
 		}
 		_, err = conn.Validate(ctx)
 		assert.NoError(t, err)
@@ -618,10 +608,10 @@ func TestConnector_Validate(t *testing.T) {
 		}()
 
 		conn := &Connector{
-			client:              restClient,
-			gqlClient:           gqlClient,
-			org:                 "acme-corp",
-			syncAPIAccessTokens: true,
+			client:                  restClient,
+			gqlClient:               gqlClient,
+			org:                     "acme-corp",
+			validateAPIAccessTokens: true,
 		}
 		_, err = conn.Validate(ctx)
 		if !assert.Error(t, err) {
