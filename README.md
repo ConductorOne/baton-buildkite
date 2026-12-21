@@ -2,7 +2,7 @@
 
 # `baton-buildkite` [![Go Reference](https://pkg.go.dev/badge/github.com/conductorone/baton-buildkite.svg)](https://pkg.go.dev/github.com/conductorone/baton-buildkite) ![ci](https://github.com/conductorone/baton-buildkite/actions/workflows/ci.yaml/badge.svg)
 
-`baton-buildkite` is a connector for Buildkite built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It syncs users and teams from your Buildkite organization into ConductorOne for access reviews and just-in-time access requests.
+`baton-buildkite` is a connector for Buildkite built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It syncs users, teams, and (optionally) organization API access tokens from your Buildkite organization into ConductorOne for access reviews and just-in-time access requests.
 
 Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more about the project in general.
 
@@ -39,6 +39,20 @@ baton resources
 `baton-buildkite` will pull down information about the following resources:
 - Users
 - Teams
+- API Access Tokens (`api_access_token`, opt-in via ConductorOne resource-type sync settings, read-only)
+
+# Required Token Permissions
+
+For syncing users and teams (default):
+- **Organization Access**: target organization
+- **REST API Scopes**: `read_teams`, `read_organizations`, `read_user`
+
+For also syncing organization API access tokens (`api_access_token`):
+- **GraphQL API** access (**Read-only** is sufficient; **Full access** also works)
+- **Organization Administrator** privileges in Buildkite (required to audit organization API access tokens)
+- Buildkite also defines the `read_organization_api_access_tokens` scope for scoped/workload identity tokens.
+
+`api_access_token` carries `&v2.OptInRequired{}`, so ConductorOne excludes it by default until explicitly enabled in resource-type sync settings; existing REST-only deployments continue syncing users and teams without GraphQL access. When running the standalone CLI with a REST-only token, pass `--sync-resource-types user,team`.
 
 # Contributing, Support and Issues
 
